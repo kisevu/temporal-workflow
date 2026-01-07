@@ -4,6 +4,7 @@ import com.ameda.kev.workflow.activities.TravelActivities;
 import com.ameda.kev.workflow.dto.TravelRequest;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
+import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.Workflow;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,13 @@ import java.time.Duration;
 @Service
 @Slf4j
 public class TravelWorkflowImpl implements TravelWorkflow{
+    private boolean isUserConfirmed = false;
+
+    @SignalMethod
+    public void sendConfirmationSignal(){
+        log.info(" Received user signal confirmation");
+        isUserConfirmed = true;
+    }
 
     /**
     * By default, the Temporal contains some retry mechanism which we ought to override and provide our own
@@ -37,6 +45,23 @@ public class TravelWorkflowImpl implements TravelWorkflow{
         travelActivities.bookFlight(travelRequest);
         travelActivities.bookHotel(travelRequest);
         travelActivities.bookCab(travelRequest);
+
+        // another advantage of the temporal is the ability to take care of the long-running tasks.
+        // A case scenario is when a user is given 1 day to confirm their booking failure to which the booking is canceled.
+
+        log.info(" Waiting for user confirmation for 2 minutes");
+        boolean isConfirmed = Workflow.await(Duration.ofMinutes(2),
+                () -> isUserConfirmed);
+
+        if(!isConfirmed){
+            // cancel the booking
+            log.info("User failed to confirm in 2 minutes, cancelling booking...");
+            travelActivities.cancelBooking(travelRequest);
+            return;
+        }else {
+            log.info(" User confirmed booking, proceeding to assign a cab");
+            travelActivities.confirmBooking(travelRequest);
+        }
 
         log.info("Travel booking completed for user :{}", travelRequest.getUserId());
     }

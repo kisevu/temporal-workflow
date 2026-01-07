@@ -35,4 +35,13 @@ public class TravelBookingWorkflowStarter {
         WorkflowClient.start(travelWorkflow::bookTrip,travelRequest);
     }
 
+    public void sendConfirmationSignal(String userId ){
+        WorkflowClient client = WorkflowClient.newInstance(workflowServiceStubs);
+        String workflowId = "travel_"+userId;
+        TravelWorkflow travelWorkflow  = client.newWorkflowStub(TravelWorkflow.class, workflowId);
+        travelWorkflow.sendConfirmationSignal();
+    }
+
+
+
 }

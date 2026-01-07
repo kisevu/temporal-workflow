@@ -13,4 +13,7 @@ public interface TravelActivities {
     void bookFlight(TravelRequest request);
     void bookHotel(TravelRequest request);
     void bookCab(TravelRequest request);
+    void cancelBooking(TravelRequest travelRequest);
+    void confirmBooking(TravelRequest travelRequest);
+
 }
