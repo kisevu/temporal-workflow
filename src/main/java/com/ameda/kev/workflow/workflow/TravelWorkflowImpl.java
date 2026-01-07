@@ -4,6 +4,7 @@ import com.ameda.kev.workflow.activities.TravelActivities;
 import com.ameda.kev.workflow.dto.TravelRequest;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
+import io.temporal.workflow.Saga;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.Workflow;
 import lombok.extern.slf4j.Slf4j;
@@ -42,27 +43,48 @@ public class TravelWorkflowImpl implements TravelWorkflow{
                         .setStartToCloseTimeout(Duration.ofSeconds(10))
                         .build());
 
-        travelActivities.bookFlight(travelRequest);
-        travelActivities.bookHotel(travelRequest);
-        travelActivities.bookCab(travelRequest);
+        Saga.Options sagaOptions = new Saga.Options.Builder()
+                .setParallelCompensation(false)
+                        .build();
 
-        // another advantage of the temporal is the ability to take care of the long-running tasks.
-        // A case scenario is when a user is given 1 day to confirm their booking failure to which the booking is canceled.
+        Saga saga = new Saga(sagaOptions);
 
-        log.info(" Waiting for user confirmation for 2 minutes");
-        boolean isConfirmed = Workflow.await(Duration.ofMinutes(2),
-                () -> isUserConfirmed);
+        try{
+            travelActivities.bookFlight(travelRequest);
+            saga.addCompensation(
+                    ()-> travelActivities.cancelFlight(travelRequest));
 
-        if(!isConfirmed){
-            // cancel the booking
-            log.info("User failed to confirm in 2 minutes, cancelling booking...");
-            travelActivities.cancelBooking(travelRequest);
-            return;
-        }else {
-            log.info(" User confirmed booking, proceeding to assign a cab");
-            travelActivities.confirmBooking(travelRequest);
+            travelActivities.bookHotel(travelRequest);
+            saga.addCompensation(
+                    ()-> travelActivities.cancelHotel(travelRequest));
+
+            travelActivities.bookCab(travelRequest);
+            saga.addCompensation(
+                    ()->travelActivities.cancelCab(travelRequest));
+
+            // another advantage of the temporal is the ability to take care of the long-running tasks.
+            // A case scenario is when a user is given 1 day to confirm their booking failure to which the booking is canceled.
+
+            log.info(" Waiting for user confirmation for 2 minutes");
+            boolean isConfirmed = Workflow.await(Duration.ofMinutes(2),
+                    () -> isUserConfirmed);
+
+            if(!isConfirmed){
+                // cancel the booking
+                log.info("User failed to confirm in 2 minutes, cancelling booking...");
+                travelActivities.cancelBooking(travelRequest);
+                return;
+            }else {
+                log.info(" User confirmed booking, proceeding to assign a cab");
+                travelActivities.confirmBooking(travelRequest);
+            }
+
+        }catch (Exception ex){
+            log.error("Error during travel booking for user : {} Initiation compensation", travelRequest.getUserId());
+            saga.compensate();
         }
 
         log.info("Travel booking completed for user :{}", travelRequest.getUserId());
+
     }
 }
